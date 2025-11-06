@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaskMaster - Task Management App</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f4f4f4;
+            color: #333;
+        }
+        h1 { text-align: center; color: #2c3e50; }
+        .form-section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        input, textarea, select {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            background: #3498db;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #2980b9; }
+        .delete-btn { background: #e74c3c; }
+        .delete-btn:hover { background: #c0392b; }
+        .edit-btn { background: #f39c12; }
+        .edit-btn:hover { background: #e67e22; }
+        .filter-section {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .filter-btn {
+            background: #95a5a6;
+            font-size: 14px;
+        }
+        .filter-btn.active { background: #3498db; }
+        .task-list {
+            list-style: none;
+            padding: 0;
+        }
+        .task-item {
+            background: white;
+            margin: 10px 0;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .task-item.completed { opacity: 0.6; }
+        .task-item.completed .task-title { text-decoration: line-through; }
+        .task-checkbox { transform: scale(1.2); }
+        .task-content { flex-grow: 1; }
+        .priority-high { border-left: 4px solid #e74c3c; }
+        .priority-medium { border-left: 4px solid #f39c12; }
+        .priority-low { border-left: 4px solid #27ae60; }
+        .task-actions { display: flex; gap: 5px; }
+        .export-btn { background: #27ae60; float: right; }
+        .export-btn:hover { background: #229954; }
+        @media (max-width: 600px) {
+            .task-item { flex-direction: column; align-items: flex-start; }
+            .task-actions { width: 100%; justify-content: flex-end; }
+        }
+    </style>
+</head>
+<body>
+    <h1>TaskMaster</h1>
+
+    <!-- Add Task Form -->
+    <section class="form-section">
+        <h2>Add New Task</h2>
+        <input type="text" id="taskTitle" placeholder="Task Title" required>
+        <textarea id="taskDesc" placeholder="Description" rows="3"></textarea>
+        <input type="date" id="taskDue">
+        <select id="taskPriority">
+            <option value="low">Low Priority</option>
+            <option value="medium">Medium Priority</option>
+            <option value="high">High Priority</option>
+        </select>
+        <button id="addTaskBtn">Add Task</button>
+    </section>
+
+    <!-- Filters -->
+    <section class="filter-section">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="active">Active</button>
+        <button class="filter-btn" data-filter="completed">Completed</button>
+        <button class="filter-btn" data-filter="high">High Priority</button>
+        <button class="filter-btn" data-filter="medium">Medium Priority</button>
+        <button class="filter-btn" data-filter="low">Low Priority</button>
+    </section>
+
+    <!-- Task List -->
+    <ul id="taskList" class="task-list"></ul>
+
+    <!-- Export Button -->
+    <button id="exportBtn" class="export-btn">Export to CSV</button>
+
+    <script>
+        let tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+        let currentFilter = 'all';
+        let editingId = null;
+
+        const taskList = document.getElementById('taskList');
+        const addTaskBtn = document.getElementById('addTaskBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const filters = document.querySelectorAll('.filter-btn');
+
+        // Render tasks
+        function renderTasks(filter = currentFilter) {
+            taskList.innerHTML = '';
+            let filteredTasks = tasks;
+            if (filter === 'active') filteredTasks = tasks.filter(t => !t.completed);
+            else if (filter === 'completed') filteredTasks = tasks.filter(t => t.completed);
+            else if (['high', 'medium', 'low'].includes(filter)) filteredTasks = tasks.filter(t => t.priority === filter);
+
+            filteredTasks.forEach(task => {
+                const li = document.createElement('li');
+                li.className = `task-item priority-${task.priority} ${task.completed ? 'completed' : ''}`;
+                li.innerHTML = `
+                    <input type="checkbox" class="task-checkbox" ${task.completed ? 'checked' : ''}>
+                    <div class="task-content">
+                        <h3 class="task-title">${task.title}</h3>
+                        <p>${task.description}</p>
+                        <small>Due: ${task.dueDate || 'No due date'}</small>
+                    </div>
+                    <div class="task-actions">
+                        <button class="edit-btn" onclick="editTask(${task.id})">✏️</button>
+                        <button class="delete-btn" onclick="deleteTask(${task.id})">🗑️</button>
+                    </div>
+                `;
+                li.querySelector('.task-checkbox').addEventListener('change', (e) => toggleComplete(task.id, e.target.checked));
+                taskList.appendChild(li);
+            });
+            currentFilter = filter;
+        }
+
+        // Add or update task
+        addTaskBtn.addEventListener('click', () => {
+            const title = document.getElementById('taskTitle').value;
+            const desc = document.getElementById('taskDesc').value;
+            const due = document.getElementById('taskDue').value;
+            const priority = document.getElementById('taskPriority').value;
+
+            if (!title.trim()) return alert('Title is required!');
+
+            if (editingId) {
+                const task = tasks.find(t => t.id === editingId);
+                task.title = title;
+                task.description = desc;
+                task.dueDate = due;
+                task.priority = priority;
+                editingId = null;
+                addTaskBtn.textContent = 'Add Task';
+            } else {
+                tasks.push({
+                    id: Date.now(),
+                    title,
+                    description: desc,
+                    dueDate: due,
+                    priority,
+                    completed: false
+                });
+            }
+
+            saveTasks();
+            renderTasks();
+            clearForm();
+        });
+
+        // Toggle complete
+        function toggleComplete(id, completed) {
+            const task = tasks.find(t => t.id === id);
+            task.completed = completed;
+            saveTasks();
+            renderTasks();
+        }
+
+        // Edit task
+        function editTask(id) {
+            const task = tasks.find(t => t.id === id);
+            document.getElementById('taskTitle').value = task.title;
+            document.getElementById('taskDesc').value = task.description;
+            document.getElementById('taskDue').value = task.dueDate;
+            document.getElementById('taskPriority').value = task.priority;
+            addTaskBtn.textContent = 'Update Task';
+            editingId = id;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Delete task
+        function deleteTask(id) {
+            if (confirm('Delete this task?')) {
+                tasks = tasks.filter(t => t.id !== id);
+                saveTasks();
+                renderTasks();
+            }
+        }
+
+        // Filter events
+        filters.forEach(btn => {
+            btn.addEventListener('click', () => {
+                filters.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                renderTasks(btn.dataset.filter);
+            });
+        });
+
+        // Save to localStorage
+        function saveTasks() {
+            localStorage.setItem('tasks', JSON.stringify(tasks));
+        }
+
+        // Clear form
+        function clearForm() {
+            document.getElementById('taskTitle').value = '';
+            document.getElementById('taskDesc').value = '';
+            document.getElementById('taskDue').value = '';
+            document.getElementById('taskPriority').value = 'low';
+        }
+
+        // Export CSV
+        exportBtn.addEventListener('click', () => {
+            const csv = ['Title,Description,Due Date,Priority,Completed\n'] +
+                tasks.map(t => `"${t.title}","${t.description}","${t.dueDate}","${t.priority}",${t.completed}`).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'tasks.csv';
+            a.click();
+        });
+
+        // Initial render
+        renderTasks();
+    </script>
+</body>
+</html>
